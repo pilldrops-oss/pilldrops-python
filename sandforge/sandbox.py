@@ -8,7 +8,7 @@ import tarfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional, Union
+from typing import Callable, Dict, Iterator, List, Optional, Union
 from urllib.parse import quote
 
 import requests
@@ -113,6 +113,8 @@ class Sandbox:
         mem_mb: int = 0,
         storage_mb: int = 0,
         timeout: int = 0,
+        secret_refs: Optional[List[str]] = None,
+        agent_mode: Optional[str] = None,
         api_url: Optional[str] = None,
         api_key: Optional[str] = None,
     ) -> "Sandbox":
@@ -143,6 +145,10 @@ class Sandbox:
             body["storage_mb"] = storage_mb
         if timeout:
             body["timeout"] = timeout
+        if secret_refs:
+            body["secret_refs"] = list(secret_refs)
+        if agent_mode:
+            body["agent_mode"] = agent_mode
 
         r = s.post(f"{base}/v1/sandboxes", json=body, timeout=180)
         if r.status_code == 401:
@@ -200,6 +206,11 @@ class Sandbox:
     @property
     def status(self) -> str:
         return self._info.get("status") or self._info.get("state", "")
+
+    @property
+    def agent(self) -> "Agent":
+        """The agent API of this sandbox (agent templates such as `claude`)."""
+        return Agent(self.id, session=self._s, api_url=self._base)
 
     # ── execution ────────────────────────────────────────────────────────────
     def run(self, cmd: str, cwd: str = "", timeout: int = 60,
@@ -488,6 +499,154 @@ class Functions:
     def rollback(self, name: str, deployment_id: str) -> None:
         """Raises APIError with status 409 when that deployment's code was not kept."""
         self._req("POST", f"{self._path(name)}/deployments/{quote(deployment_id, safe='')}/rollback")
+
+
+_FINAL_TURN_EVENTS = {"turn.finished", "turn.failed", "turn.interrupted"}
+
+
+class Agent:
+    """The agent API of one sandbox. With an agent token from `create_token`, pass the
+    sandbox's own origin as `api_url`: `https://agent-<sandbox id>.pilldrops.app`."""
+
+    def __init__(self, sandbox_id: str, api_url: Optional[str] = None, api_key: Optional[str] = None,
+                 session: Optional[requests.Session] = None):
+        cfg = config()
+        self.sandbox_id = sandbox_id
+        self._base = (api_url or cfg["api_url"]).rstrip("/")
+        if not self._base:
+            raise RuntimeError("no API URL — set PILLDROPS_API_URL to your PillDrops server")
+        key = api_key or cfg["key"]
+        if session is None:
+            session = requests.Session()
+            if key:
+                session.headers["Authorization"] = f"Bearer {key}"
+        self._s = session
+
+    # An agent token is honoured only on the sandbox's own origin, where the host names the sandbox.
+    def _path(self, sub: str) -> str:
+        if self._s.headers.get("Authorization", "").startswith("Bearer sfa_"):
+            return f"/v1/agent{sub}"
+        return f"/v1/sandboxes/{quote(self.sandbox_id, safe='')}/agent{sub}"
+
+    def _req(self, method: str, sub: str, **kw) -> dict:
+        path = self._path(sub)
+        r = self._s.request(method, f"{self._base}{path}", timeout=30, **kw)
+        if not r.ok:
+            raise APIError(f"{method} {path} → {r.status_code}: {r.text[:200]}", r)
+        return r.json()
+
+    def ask(self, message: str, *, thread: Optional[str] = None, mode: Optional[str] = None,
+            priority: bool = False, wake: Optional[bool] = None, startup_wait: float = 60) -> dict:
+        """Queue a task and return at once: `{turn_id, state, seq, woke_sandbox, stream}`.
+        `thread` is `latest` (default), `new`, or a chat id. Retries for up to
+        `startup_wait` seconds while a just-created agent is still starting."""
+        body: Dict[str, object] = {"message": message}
+        if thread:
+            body["thread"] = thread
+        if mode:
+            body["mode"] = mode
+        if priority:
+            body["priority"] = True
+        if wake is not None:
+            body["wake"] = wake
+        deadline = time.monotonic() + startup_wait
+        while True:
+            try:
+                return self._req("POST", "/turns", json=body)
+            except APIError as err:
+                # A 503 agent_unreachable was never queued, so retrying cannot run the task twice.
+                starting = err.status == 503 and "agent_unreachable" in err.body
+                if not starting or time.monotonic() >= deadline:
+                    raise
+                time.sleep(1)
+
+    def run(self, message: str, *, on_text: Optional[Callable[[str], None]] = None, **ask) -> dict:
+        """Queue a task and wait for it to end, passing each piece of output to `on_text`."""
+        accepted = self.ask(message, **ask)
+        events = self.events(since_seq=accepted["seq"])
+        try:
+            for ev in events:
+                if ev.get("turn_id") != accepted["turn_id"]:
+                    continue
+                text = (ev.get("payload") or {}).get("text")
+                if ev.get("type") == "turn.output" and on_text and isinstance(text, str):
+                    on_text(text)
+                if ev.get("type") in _FINAL_TURN_EVENTS:
+                    break
+        finally:
+            events.close()
+        return self.turn(accepted["turn_id"])
+
+    def events(self, since_seq: int = 0) -> Iterator[dict]:
+        """Live events after `since_seq` (0 replays everything kept). The stream does not
+        end on its own: break out of the loop or call `.close()` on it."""
+        path = self._path("/events")
+        r = self._s.get(f"{self._base}{path}", params={"since_seq": since_seq},
+                        headers={"Accept": "text/event-stream"}, stream=True, timeout=(30, None))
+        try:
+            if not r.ok:
+                raise APIError(f"GET {path} → {r.status_code}: {r.text[:200]}", r)
+            data: List[str] = []
+            for line in r.iter_lines(decode_unicode=True):
+                if line:
+                    if line.startswith("data:"):
+                        data.append(line[6:] if line.startswith("data: ") else line[5:])
+                elif data:
+                    yield json.loads("\n".join(data))
+                    data = []
+        finally:
+            r.close()
+
+    def turn(self, turn_id: str) -> dict:
+        return self._req("GET", f"/turns/{quote(turn_id, safe='')}")
+
+    def turns(self) -> List[Dict]:
+        """Newest first."""
+        return self._req("GET", "/turns").get("turns", [])
+
+    def interrupt(self, turn_id: str, grace_seconds: Optional[int] = None) -> None:
+        """Stop a running turn; output so far is kept."""
+        self._req("POST", f"/turns/{quote(turn_id, safe='')}/interrupt",
+                  json={} if grace_seconds is None else {"grace_seconds": grace_seconds})
+
+    def chats(self) -> List[Dict]:
+        """Newest activity first, archived ones included. Answers without waking a paused sandbox."""
+        return self._req("GET", "/chats").get("chats", [])
+
+    def update_chat(self, chat_id: str, *, title: Optional[str] = None, archived: Optional[bool] = None) -> dict:
+        """An empty title goes back to the chat's first message."""
+        changes: Dict[str, object] = {}
+        if title is not None:
+            changes["title"] = title
+        if archived is not None:
+            changes["archived"] = archived
+        return self._req("PATCH", f"/chats/{quote(chat_id, safe='')}", json=changes)
+
+    def status(self) -> dict:
+        """`{agent, session}`: which agent and whether it remembers chats, then session state."""
+        return self._req("GET", "/status")
+
+    def approvals(self) -> dict:
+        """Pending and recent tool approvals (guided mode). A 501 APIError means this agent cannot ask."""
+        return self._req("GET", "/approvals")
+
+    def decide(self, approval_id: str, decision: str, remember: Optional[str] = None) -> dict:
+        """`decision` is `allow` or `deny`; `remember` is `once`, `session` or `sandbox`."""
+        body = {"decision": decision}
+        if remember:
+            body["remember"] = remember
+        return self._req("POST", f"/approvals/{quote(approval_id, safe='')}", json=body)
+
+    def create_token(self, scopes: List[str], *, label: Optional[str] = None,
+                     ttl_seconds: Optional[int] = None) -> dict:
+        """A token for this sandbox only, to hand out instead of the org key. Needs the org
+        key. `token.secret` is returned only here."""
+        body: Dict[str, object] = {"scopes": list(scopes)}
+        if label:
+            body["label"] = label
+        if ttl_seconds:
+            body["ttl_seconds"] = ttl_seconds
+        return self._req("POST", "/tokens", json=body)
 
 
 def verify_webhook_signature(secret: str, timestamp: str, signature: str,
