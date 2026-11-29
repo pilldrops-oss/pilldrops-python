@@ -15,9 +15,9 @@ Credentials + endpoint resolve from (in order): explicit args, SANDFORGE_API_URL
 SANDFORGE_API_KEY env (E2B_/SANDBOX_ accepted as fallbacks), then ~/.sandforge/config.json
 (written by `sandforge login`).
 """
-from .sandbox import (Sandbox, ExecResult, Templates, Webhooks, Functions, config, build_image, APIError,
+from .sandbox import (Sandbox, ExecResult, Templates, Webhooks, Functions, Agent, config, build_image, APIError,
                       AuthError, verify_webhook_signature)
 
-__all__ = ["Sandbox", "ExecResult", "Templates", "Webhooks", "Functions", "config", "build_image", "APIError",
+__all__ = ["Sandbox", "ExecResult", "Templates", "Webhooks", "Functions", "Agent", "config", "build_image", "APIError",
            "AuthError", "verify_webhook_signature"]
 __version__ = "1.3.0"

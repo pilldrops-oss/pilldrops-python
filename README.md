@@ -51,6 +51,52 @@ app.kill()
 | `sb.logs()` · `sb.metrics()` | observability |
 | `build_image(context_dir, tag)` | build a custom image from a Dockerfile; launch it with `Sandbox.create(image=…)` |
 
+## Agents
+
+Sandboxes from an agent template (`claude`, `codex`, ...) run a coding agent you
+talk to in chats. This is enough to build your own chat or code-generation app.
+
+```python
+from pilldrops import Sandbox
+
+sb = Sandbox.create(template="claude", secret_refs=["ANTHROPIC_API_KEY"], agent_mode="autonomous")
+
+turn = sb.agent.run("write a fizzbuzz in fizz.py and run it", thread="new",
+                    on_text=lambda text: print(text, end="", flush=True))   # live output
+print(turn["state"], turn["response"], turn.get("cost_usd"))
+
+sb.agent.run("now make it go to 30", thread=turn["chat"])   # same chat, same memory
+print(sb.agent.chats())                                     # title, turns, state, cost
+```
+
+`secret_refs` names vault secrets put in the sandbox's environment. Save your
+model key in the vault first.
+
+| | |
+|---|---|
+| `sb.agent.run(message, thread=, mode=, priority=, wake=, on_text=)` | queue a task, stream its output, return the finished turn |
+| `sb.agent.ask(message, ...)` | queue a task and return at once with `{"turn_id", "seq"}` |
+| `sb.agent.events(since_seq=0)` | iterator of live events (`turn.output`, `turn.finished`, `tool.started`, `approval.requested`, ...); break or `.close()` to end it |
+| `sb.agent.turn(id)` · `sb.agent.turns()` · `sb.agent.interrupt(id, grace_seconds=)` | one turn with its `response` and `cost_usd` · all, newest first · stop a running one |
+| `sb.agent.chats()` · `sb.agent.update_chat(id, title=, archived=)` | chats, read without waking a paused sandbox · rename or archive |
+| `sb.agent.approvals()` · `sb.agent.decide(id, "allow" \| "deny", remember=)` | tool calls waiting for review in `guided` mode |
+| `sb.agent.status()` | `{"agent", "session"}`: the agent, then session state, current turn, queue depth |
+| `sb.agent.create_token(scopes, label=, ttl_seconds=)` | a token for this sandbox only (`agent:read`, `agent:write`, `agent:approve`, ...); `token.secret` is returned once |
+
+`thread` is `latest` (the default), `new`, or a chat id to continue that chat.
+`Agent(sandbox_id)` reaches an existing sandbox's agent without `Sandbox.connect`.
+
+Give a script, a CI job or a teammate a token instead of your org key. A token
+works only on the sandbox's own origin:
+
+```python
+from pilldrops import Agent
+
+token = sb.agent.create_token(["agent:read", "agent:write"], ttl_seconds=3600)["token"]
+agent = Agent(sb.id, api_url=f"https://agent-{sb.id}.pilldrops.app", api_key=token["secret"])
+agent.run("run the tests")
+```
+
 ## Webhooks
 
 Get a signed POST when a sandbox in your org changes state. These take the org
