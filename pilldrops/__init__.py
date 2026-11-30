@@ -13,7 +13,8 @@
 
 Credentials + endpoint resolve from (in order): explicit args, PILLDROPS_API_URL/
 PILLDROPS_API_KEY env (SANDFORGE_/E2B_/SANDBOX_ accepted as fallbacks), then
-~/.sandforge/config.json (written by `pilldrops login`).
+~/.sandforge/config.json (written by `pilldrops login`). The URL defaults to
+https://pilldrops.com.
 
 `import sandforge` and `import yoursandbox` keep working — they ship in the same
 distribution as compatibility aliases of this package.
