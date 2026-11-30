@@ -74,17 +74,28 @@ model key in the vault first.
 
 | | |
 |---|---|
-| `sb.agent.run(message, thread=, mode=, priority=, wake=, on_text=)` | queue a task, stream its output, return the finished turn |
+| `sb.agent.run(message, thread=, mode=, priority=, wake=, repo=, ref=, on_text=)` | queue a task, stream its output, return the finished turn |
 | `sb.agent.ask(message, ...)` | queue a task and return at once with `{"turn_id", "seq"}` |
 | `sb.agent.events(since_seq=0)` | iterator of live events (`turn.output`, `turn.finished`, `tool.started`, `approval.requested`, ...); break or `.close()` to end it |
 | `sb.agent.turn(id)` · `sb.agent.turns()` · `sb.agent.interrupt(id, grace_seconds=)` | one turn with its `response` and `cost_usd` · all, newest first · stop a running one |
 | `sb.agent.chats()` · `sb.agent.update_chat(id, title=, archived=)` | chats, read without waking a paused sandbox · rename or archive |
+| `sb.agent.pull_request(chat_id, title=, body=, draft=)` | for a chat started with `repo`: commit, push its branch, open a GitHub pull request; `{"url", "number", "branch", "base"}` |
 | `sb.agent.approvals()` · `sb.agent.decide(id, "allow" \| "deny", remember=)` | tool calls waiting for review in `guided` mode |
 | `sb.agent.status()` | `{"agent", "session"}`: the agent, then session state, current turn, queue depth |
 | `sb.agent.create_token(scopes, label=, ttl_seconds=)` | a token for this sandbox only (`agent:read`, `agent:write`, `agent:approve`, ...); `token.secret` is returned once |
 
 `thread` is `latest` (the default), `new`, or a chat id to continue that chat.
 `Agent(sandbox_id)` reaches an existing sandbox's agent without `Sandbox.connect`.
+
+A chat can work on a repo. It gets its own clone on its own `claude/...` branch,
+and its changes can become a pull request. Set `GIT_TOKEN` in the sandbox, for
+example with `secret_refs=["GIT_TOKEN"]`:
+
+```python
+turn = sb.agent.run("fix the failing test", thread="new", repo="https://github.com/you/app")
+pr = sb.agent.pull_request(turn["chat"], draft=True)
+print(pr["url"])
+```
 
 Give a script, a CI job or a teammate a token instead of your org key. A token
 works only on the sandbox's own origin:
