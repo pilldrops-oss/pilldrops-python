@@ -12,6 +12,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from sandforge import Sandbox  # noqa: E402
 
 
+PNG = b"\x89PNG\r\n\x1a\n\x00\xff\xfe"
+
+
 class _Handler(BaseHTTPRequestHandler):
     created_body = None
     exec_bodies = []
@@ -51,7 +54,12 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         _Handler.requests.append(self.path)
-        if self.path == "/v1/sandboxes":
+        if "/files?" in self.path:
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.end_headers()
+            self.wfile.write(PNG)
+        elif self.path == "/v1/sandboxes":
             self._json(200, {"sandboxes": [{"id": "sb_test", "status": "running"}]})
         elif self.path.startswith("/v1/sandboxes/"):
             self._json(200, {"id": "sb_test", "template": "node-20", "status": "running",
@@ -154,3 +162,10 @@ def test_absolute_paths_are_sent_unchanged(server, tmp_path):
     assert any("-C /app " in e["cmd"] for e in _Handler.exec_bodies)
     assert any(e["cmd"].startswith("test -d /root/a.txt") for e in _Handler.exec_bodies)
     assert "/v1/sandboxes/sb_test/filesystem/list?path=." in _Handler.requests
+
+
+# download() decoded files as text, so a screenshot came back as mojibake.
+def test_download_keeps_binary_files_intact(server, tmp_path):
+    with Sandbox.create() as sb:
+        sb.download("screen.png", str(tmp_path / "screen.png"))
+    assert (tmp_path / "screen.png").read_bytes() == PNG

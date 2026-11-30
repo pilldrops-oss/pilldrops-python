@@ -284,7 +284,8 @@ class Sandbox:
                 Path(local).mkdir(parents=True, exist_ok=True)
                 t.extractall(local, members=members)
         else:
-            Path(local).write_text(self.files.read(remote))
+            r = self._req("GET", f"/v1/sandboxes/{self.id}/files", params={"path": remote})
+            Path(local).write_bytes(r.content)
 
     # ── lifecycle ────────────────────────────────────────────────────────────
     def pause(self) -> None:
