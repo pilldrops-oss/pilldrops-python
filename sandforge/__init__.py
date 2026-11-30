@@ -20,4 +20,4 @@ from .sandbox import (Sandbox, ExecResult, Templates, Webhooks, Functions, Agent
 
 __all__ = ["Sandbox", "ExecResult", "Templates", "Webhooks", "Functions", "Agent", "config", "build_image", "APIError",
            "AuthError", "verify_webhook_signature"]
-__version__ = "1.4.0"
+__version__ = "1.5.0"
