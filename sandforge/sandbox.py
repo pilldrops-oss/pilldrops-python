@@ -26,11 +26,12 @@ class APIError(RuntimeError):
 class AuthError(APIError, PermissionError):
     """The API refused the key (401). Still a PermissionError, as before."""
 
+DEFAULT_API_URL = "https://pilldrops.com"
 _CONFIG_PATH = os.environ.get("SANDFORGE_CONFIG") or str(Path.home() / ".sandforge" / "config.json")
 
 
 def config() -> Dict[str, str]:
-    """Resolve (api_url, key) from env then ~/.sandforge/config.json.
+    """Resolve (api_url, key) from env, then ~/.sandforge/config.json, then the hosted API.
 
     Env wins over the config file so CI can override a developer login. E2B_/
     SANDBOX_ names are accepted so code written against those keeps working.
@@ -47,7 +48,7 @@ def config() -> Dict[str, str]:
             key = key or c.get("key", "")
         except (OSError, ValueError):
             pass
-    return {"api_url": url.rstrip("/"), "key": key}
+    return {"api_url": (url or DEFAULT_API_URL).rstrip("/"), "key": key}
 
 
 @dataclass

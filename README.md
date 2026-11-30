@@ -9,7 +9,13 @@ preview URL, pause and resume it.
 pip install pilldrops
 ```
 
-## Point it at your server
+## Sign in
+
+```bash
+export PILLDROPS_API_KEY=sf_live_...                     # from pilldrops.com/dashboard
+```
+
+Self-hosting? Point it at your own server too:
 
 ```bash
 export PILLDROPS_API_URL=http://localhost:8080          # your PillDrops server
@@ -19,7 +25,7 @@ export PILLDROPS_API_KEY=$(cat /var/lib/sandboxd/bootstrap.key)
 Settings resolve from explicit arguments, then `PILLDROPS_API_URL` /
 `PILLDROPS_API_KEY` (`E2B_*`, `SANDFORGE_*` and `SANDBOX_*` are read as
 fallbacks, so code written for the E2B SDK runs unchanged), then
-`~/.sandforge/config.json`. There is no built-in server: set one.
+`~/.sandforge/config.json`. With no URL set, it uses `https://pilldrops.com`.
 
 ## Use it
 
