@@ -536,10 +536,13 @@ class Agent:
         return r.json()
 
     def ask(self, message: str, *, thread: Optional[str] = None, mode: Optional[str] = None,
-            priority: bool = False, wake: Optional[bool] = None, startup_wait: float = 60) -> dict:
+            priority: bool = False, wake: Optional[bool] = None, repo: Optional[str] = None,
+            ref: Optional[str] = None, startup_wait: float = 60) -> dict:
         """Queue a task and return at once: `{turn_id, state, seq, woke_sandbox, stream}`.
-        `thread` is `latest` (default), `new`, or a chat id. Retries for up to
-        `startup_wait` seconds while a just-created agent is still starting."""
+        `thread` is `latest` (default), `new`, or a chat id. With `thread="new"`, `repo`
+        clones a git URL for the chat into its own folder on a new `claude/...` branch,
+        at `ref` if given. Retries for up to `startup_wait` seconds while a just-created
+        agent is still starting."""
         body: Dict[str, object] = {"message": message}
         if thread:
             body["thread"] = thread
@@ -549,6 +552,10 @@ class Agent:
             body["priority"] = True
         if wake is not None:
             body["wake"] = wake
+        if repo:
+            body["repo"] = repo
+        if ref:
+            body["ref"] = ref
         deadline = time.monotonic() + startup_wait
         while True:
             try:
@@ -612,6 +619,19 @@ class Agent:
     def chats(self) -> List[Dict]:
         """Newest activity first, archived ones included. Answers without waking a paused sandbox."""
         return self._req("GET", "/chats").get("chats", [])
+
+    def pull_request(self, chat_id: str, *, title: Optional[str] = None, body: Optional[str] = None,
+                     draft: bool = False) -> dict:
+        """For a chat started with `repo`: commit its changes, push its branch and open a GitHub
+        pull request with the sandbox's GIT_TOKEN. Returns `{url, number, branch, base}`."""
+        payload: Dict[str, object] = {}
+        if title:
+            payload["title"] = title
+        if body:
+            payload["body"] = body
+        if draft:
+            payload["draft"] = True
+        return self._req("POST", f"/chats/{quote(chat_id, safe='')}/pull-request", json=payload)
 
     def update_chat(self, chat_id: str, *, title: Optional[str] = None, archived: Optional[bool] = None) -> dict:
         """An empty title goes back to the chat's first message."""

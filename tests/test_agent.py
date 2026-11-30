@@ -139,3 +139,15 @@ def test_create_sends_agent_options_and_shares_the_key(base):
 def test_agent_token_uses_the_origin_path(base):
     Agent("sb_1", api_url=base, api_key="sfa_x").chats()
     assert _Handler.calls[-1][1:] == ("/v1/agent/chats", None, "Bearer sfa_x")
+
+
+def test_a_chat_can_start_on_a_repo_and_become_a_pull_request(base):
+    agent = Agent("sb_1")
+    agent.ask("fix the build", thread="new", repo="https://github.com/acme/app", ref="main")
+    agent.pull_request("t_1", draft=True)
+    p = "/v1/sandboxes/sb_1/agent"
+    assert [c[:3] for c in _Handler.calls] == [
+        ("POST", f"{p}/turns", {"message": "fix the build", "thread": "new",
+                                "repo": "https://github.com/acme/app", "ref": "main"}),
+        ("POST", f"{p}/chats/t_1/pull-request", {"draft": True}),
+    ]
