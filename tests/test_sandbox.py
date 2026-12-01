@@ -41,6 +41,15 @@ class _Handler(BaseHTTPRequestHandler):
         elif self.path.endswith("/exec"):
             _Handler.exec_bodies.append(json.loads(raw))
             self._json(200, {"stdout": "hello\n", "stderr": "", "exit_code": 0})
+        elif self.path.endswith("/exec/stream"):
+            _Handler.exec_bodies.append(json.loads(raw))
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            for frame in ({"type": "stdout", "data": "one\n"}, {"type": "stderr", "data": "warn\n"},
+                          {"type": "stdout", "data": "two\n"}, {"type": "exit", "code": 3, "truncated": False}):
+                self.wfile.write(f"data: {json.dumps(frame)}\n\n".encode())
+                self.wfile.flush()
         elif self.path.endswith("/files"):
             self._json(200, {})
         elif self.path.endswith("/timeout"):
@@ -105,6 +114,23 @@ def test_run_and_run_code(server):
         sb.run_code("print('hi')", lang="python")
         # run_code writes a workspace file then execs `python3 <file>`.
         assert any("python3 _sf_" in e["cmd"] for e in _Handler.exec_bodies)
+
+
+def test_run_stream_calls_back_per_frame(server):
+    with Sandbox.create() as sb:
+        seen = []
+        r = sb.run_stream("make", on_stdout=lambda d: seen.append(("out", d)),
+                          on_stderr=lambda d: seen.append(("err", d)))
+        assert seen == [("out", "one\n"), ("err", "warn\n"), ("out", "two\n")]
+        assert (r.stdout, r.stderr, r.exit_code) == ("one\ntwo\n", "warn\n", 3)
+        assert _Handler.exec_bodies[-1] == {"cmd": "make", "cwd": "", "timeout": 60}
+
+
+def test_create_sends_public_only_when_asked(server):
+    Sandbox.create(public=True)
+    assert _Handler.created_body["public"] is True
+    Sandbox.create()
+    assert "public" not in _Handler.created_body
 
 
 def test_upload_directory_tars(server, tmp_path):

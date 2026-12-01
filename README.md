@@ -48,9 +48,10 @@ app.kill()
 
 | | |
 |---|---|
-| `Sandbox.create(template, *, image, start, ports, env, vcpu, mem_mb, storage_mb, timeout)` | a new sandbox |
+| `Sandbox.create(template, *, image, start, ports, env, vcpu, mem_mb, storage_mb, timeout, public)` | a new sandbox; `public=True` opens its previews without a token |
 | `Sandbox.connect(id)` · `Sandbox.list()` | an existing one · all of them |
 | `sb.run(cmd, cwd, timeout, env)` · `sb.run_code(code, lang)` | `ExecResult` with `stdout`, `stderr`, `exit_code`, `.ok`, `.check()` |
+| `sb.run_stream(cmd, cwd, timeout, env, on_stdout=, on_stderr=)` | the same result, with output passed to the callbacks as it is printed |
 | `sb.files.write/read/list` · `sb.upload` · `sb.download` | files and directories |
 | `sb.url` · `sb.host(port)` | preview URLs |
 | `sb.pause()` · `sb.resume()` · `sb.set_timeout(s)` · `sb.kill()` | lifecycle |
