@@ -2,7 +2,7 @@ from setuptools import setup, find_packages
 
 setup(
     name="pilldrops",
-    version="1.5.2",
+    version="1.5.3",
     description="Python SDK for PillDrops — AI-native sandboxes (secure code execution + app hosting)",
     long_description=open("README.md", encoding="utf-8").read(),
     long_description_content_type="text/markdown",
