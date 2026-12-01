@@ -24,4 +24,4 @@ from sandforge.sandbox import (Sandbox, ExecResult, Templates, Webhooks, Functio
 
 __all__ = ["Sandbox", "ExecResult", "Templates", "Webhooks", "Functions", "Agent", "config", "build_image", "APIError",
            "AuthError", "verify_webhook_signature"]
-__version__ = "1.5.3"
+__version__ = "1.6.0"
