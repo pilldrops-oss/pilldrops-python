@@ -116,6 +116,7 @@ class Sandbox:
         timeout: int = 0,
         secret_refs: Optional[List[str]] = None,
         agent_mode: Optional[str] = None,
+        public: bool = False,
         api_url: Optional[str] = None,
         api_key: Optional[str] = None,
     ) -> "Sandbox":
@@ -150,6 +151,9 @@ class Sandbox:
             body["secret_refs"] = list(secret_refs)
         if agent_mode:
             body["agent_mode"] = agent_mode
+        if public:
+            # Previews open without a token, so the URL can be shared or opened in any browser.
+            body["public"] = True
 
         r = s.post(f"{base}/v1/sandboxes", json=body, timeout=180)
         if r.status_code == 401:
@@ -232,6 +236,39 @@ class Sandbox:
         d = r.json()
         return ExecResult(d.get("stdout", ""), d.get("stderr", ""),
                           d.get("exit_code", -1), d.get("truncated", False))
+
+    def run_stream(self, cmd: str, cwd: str = "", timeout: int = 60,
+                   env: Optional[Dict[str, str]] = None,
+                   on_stdout: Optional[Callable[[str], None]] = None,
+                   on_stderr: Optional[Callable[[str], None]] = None) -> ExecResult:
+        """Like run(), but calls on_stdout and on_stderr with output as the command prints it."""
+        body: Dict[str, object] = {"cmd": cmd, "cwd": cwd, "timeout": timeout}
+        if env:
+            body["env"] = dict(env)
+        path = f"/v1/sandboxes/{self.id}/exec/stream"
+        r = self._s.post(f"{self._base}{path}", json=body, stream=True, timeout=(30, timeout + 20))
+        try:
+            if not r.ok:
+                raise APIError(f"POST {path} → {r.status_code}: {r.text[:200]}", r)
+            out: Dict[str, str] = {"stdout": "", "stderr": ""}
+            exit_code, truncated = -1, False
+            for line in r.iter_lines(decode_unicode=True):
+                if not line.startswith("data: "):
+                    continue
+                frame = json.loads(line[6:])
+                kind = frame.get("type")
+                if kind in out:
+                    out[kind] += frame["data"]
+                    callback = on_stdout if kind == "stdout" else on_stderr
+                    if callback:
+                        callback(frame["data"])
+                elif kind == "exit":
+                    exit_code, truncated = frame.get("code", -1), frame.get("truncated", False)
+                elif kind == "error":
+                    raise APIError(f"exec failed: {frame.get('error')}", r)
+        finally:
+            r.close()
+        return ExecResult(out["stdout"], out["stderr"], exit_code, truncated)
 
     def host(self, port: int) -> str:
         """Public preview URL for any guest port (E2B get_host parity). With
