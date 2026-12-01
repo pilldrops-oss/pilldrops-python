@@ -201,6 +201,12 @@ class Sandbox:
         return self._info.get("url") or self._info.get("app_url")
 
     @property
+    def cdp_url(self) -> Optional[str]:
+        """WebSocket URL for Chrome DevTools Protocol on `browser` sandboxes (Playwright, Puppeteer,
+        browser-use); it carries its own token. None for other templates."""
+        return self._info.get("cdp_url")
+
+    @property
     def template(self) -> str:
         return self._info.get("template", "")
 

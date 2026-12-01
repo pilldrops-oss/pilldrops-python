@@ -169,3 +169,10 @@ def test_download_keeps_binary_files_intact(server, tmp_path):
     with Sandbox.create() as sb:
         sb.download("screen.png", str(tmp_path / "screen.png"))
     assert (tmp_path / "screen.png").read_bytes() == PNG
+
+
+def test_browser_sandbox_exposes_cdp_url(server):
+    sb = Sandbox.connect("sb_test")
+    assert sb.cdp_url is None
+    sb._info["cdp_url"] = "wss://8000-sb_test.example.app/cdp?token=t"
+    assert sb.cdp_url == "wss://8000-sb_test.example.app/cdp?token=t"
