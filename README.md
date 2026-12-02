@@ -1,3 +1,5 @@
+**English** · [Español](https://github.com/pilldrops-oss/pilldrops-python/blob/main/README.es.md) · [Português](https://github.com/pilldrops-oss/pilldrops-python/blob/main/README.pt-BR.md) · [Deutsch](https://github.com/pilldrops-oss/pilldrops-python/blob/main/README.de.md) · [Français](https://github.com/pilldrops-oss/pilldrops-python/blob/main/README.fr.md) · [日本語](https://github.com/pilldrops-oss/pilldrops-python/blob/main/README.ja.md)
+
 # PillDrops Python SDK
 
 The Python client for [PillDrops](https://github.com/pilldrops-oss/pilldrops), a
